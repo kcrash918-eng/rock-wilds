@@ -16,16 +16,7 @@
   .row{display:flex;justify-content:space-between;align-items:center;margin:8px 0;font-size:13px}
   .hide{display:none!important}
   #hud{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#141310;border:1px solid #3c362c;padding:8px 14px;display:flex;gap:12px;align-items:center;font-size:12px;z-index:5;border-radius:4px}
-  #vr button{position:static!important;width:auto!important;padding:6px 14px!important;background:#8f4322!important;border:1px solid #c96a3b!important}
 </style>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://jsdelivr.net",
-    "three/addons/": "https://jsdelivr.net"
-  }
-}
-</script>
 </head>
 <body>
 <div id="ui">
@@ -52,12 +43,20 @@
     <button id="bk1" class="btn btn2">BACK</button>
   </div>
 </div>
-<div id="hud" class="hide"><span id="st">HP:100 | Armor:0 | Wood:180 | Stone:80</span><div id="vr"></div><button id="svQ" class="btn btn2" style="width:auto;margin:0;padding:6px 10px">SAVE</button></div>
+<div id="hud" class="hide">
+  <span id="st">HP:100 | Armor:0 | Wood:180 | Stone:80</span>
+  <button id="vrBtn" class="btn" style="width:auto;margin:0;padding:6px 14px">ENTER VR</button>
+  <button id="svQ" class="btn btn2" style="width:auto;margin:0;padding:6px 10px">SAVE</button>
+</div>
 
-<script type="module">
-import * as THREE from 'three';
-import { VRButton } from 'three/addons/webxr/VRButton.js';
+<script>
+const sTag = document.createElement('script');
+sTag.src = ['https:/', 'cdn.jsdelivr.net', 'npm', 'three@0.152.2', 'build', 'three.min.js'].join('/');
+sTag.onload = bootCarious;
+sTag.onerror = () => alert('Failed to load 3D engine. Check internet connection.');
+document.head.appendChild(sTag);
 
+function bootCarious() {
 const GUNS = {
   '1911':{cap:7,dmg:35,auto:0,snd:'pistol'},
   python:{cap:6,dmg:55,auto:0,snd:'revolver'},
@@ -89,7 +88,6 @@ const saveW = () => {
   localStorage.setItem('carious_s', JSON.stringify(a));
 };
 
-// Procedural Gritty Textures (No Quaternius)
 function mkTex(c1, c2, sz=128) {
   const c = document.createElement('canvas'); c.width = c.height = sz;
   const x = c.getContext('2d'); x.fillStyle = c1; x.fillRect(0,0,sz,sz);
@@ -103,7 +101,6 @@ const T = {
 };
 T.ground.repeat.set(50,50);
 
-// Realistic Procedural Web Audio (Gunshots, Bow, Zombie Groans)
 let actx;
 function initAudio() { if(!actx) actx = new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); }
 function playGun(type='pistol') {
@@ -129,7 +126,12 @@ const cam = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.08, 300);
 const rig = new THREE.Group(); rig.add(cam); scene.add(rig);
 const ren = new THREE.WebGLRenderer({antialias:true}); ren.setSize(innerWidth,innerHeight); ren.setPixelRatio(Math.min(devicePixelRatio,2)); ren.xr.enabled=true;
 document.body.appendChild(ren.domElement);
-document.getElementById('vr').appendChild(VRButton.createButton(ren));
+
+document.getElementById('vrBtn').onclick = async () => {
+  if (!navigator.xr) return alert('Open this page in Meta Quest Browser to enter VR.');
+  const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  ren.xr.setSession(ses);
+};
 
 const hemi = new THREE.HemisphereLight(0x9ab0a6, 0x262118, 0.85), sun = new THREE.DirectionalLight(0xffe6bd, 1.2);
 sun.position.set(40,70,30); scene.add(hemi, sun);
@@ -140,7 +142,6 @@ for(let i=0;i<gGeo.attributes.position.count;i++){ const p=gGeo.attributes.posit
 gGeo.computeVertexNormals();
 scene.add(new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({map:T.ground,roughness:0.95})));
 
-// Body, Visible Armor, Holsters, Left Hip Pouch & Over-the-Shoulder Backpack
 const body = new THREE.Group();
 const torso = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.5,0.21), new THREE.MeshStandardMaterial({map:T.cloth})); torso.position.set(0,-0.36,0.04);
 const armorM = new THREE.Mesh(new THREE.BoxGeometry(0.38,0.4,0.24), new THREE.MeshStandardMaterial({map:T.armor,metalness:0.4})); armorM.position.set(0,-0.34,0.04); armorM.visible=false;
@@ -150,7 +151,6 @@ const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.11,0.11,0.11), new THREE.Me
 const packM = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.4,0.16), new THREE.MeshStandardMaterial({map:T.cloth})); packM.position.set(-0.08,-0.32,0.21);
 body.add(torso, armorM, pouch, packM); rig.add(body);
 
-// 5 Jointed Fingers with Nails, Wrist, Sleeve & Digital Watch
 function mkHand(left){
   const g=new THREE.Group();
   const slv=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.052,0.15,8),new THREE.MeshStandardMaterial({map:T.cloth})); slv.rotation.x=Math.PI/2; slv.position.z=0.08;
@@ -202,13 +202,11 @@ function mkItemMesh(it){
 }
 function spawnItem(t,x,y,z){ const it={id:'i'+Math.random().toString(36).slice(2,8),t,x,y,z,ammo:GUNS[t]?GUNS[t].cap:0,fuel:t==='generator'?60:0}; S.items.push(it); mkItemMesh(it); return it; }
 
-// Multi-room Furnished Buildings & Caves with Doors & Wired Lamps
 function buildHome(t,cx,cz){
   const y=hAt(cx,cz), mat=t==='police'?T.police:t==='cave'?T.cave:T.wall, h=t==='apartment'?6.5:3.5;
   box(9,0.2,9,cx,y+0.1,cz,T.stone); box(9.2,0.25,9.2,cx,y+h,cz,mat);
   box(0.3,h,9,cx-4.5,y+h/2,cz,mat); box(0.3,h,9,cx+4.5,y+h/2,cz,mat); box(9,h,0.3,cx,y+h/2,cz-4.5,mat);
   box(3.6,h,0.3,cx-2.7,y+h/2,cz+4.5,mat); box(3.6,h,0.3,cx+2.7,y+h/2,cz+4.5,mat); box(5,h,0.25,cx-1.8,y+h/2,cz,mat);
-  // Static Non-Liftable Furniture (Table, Chairs, Bed) + Liftable Lamp on Table
   box(1.7,0.8,0.9,cx-2,y+0.4,cz+1.8,T.wood); box(0.5,0.5,0.5,cx-2,y+0.25,cz+2.6,T.wood); box(1.2,0.5,2.1,cx+2.3,y+0.25,cz-2.3,T.cloth);
   spawnItem('lamp',cx-2,y+0.95,cz+1.8);
   const piv=new THREE.Group(); piv.position.set(cx-0.65,y,cz+4.5);
@@ -230,7 +228,6 @@ function spawnEnemy(armed,x,z){
 }
 
 function initWorld(isNew){
-  // Police station left-front (-14,-8), Gas station back-right (14,14), Apartments, House, Cave
   [['police',-14,-8],['gas',14,14],['apartment',-22,18],['house',22,-16],['cave',0,-28]].forEach(b=>buildHome(b[0],b[1],b[2]));
   if(isNew){
     spawnItem('blueprint',-0.4,0.9,-1.2); spawnItem('1911',0.3,0.9,-1.2); spawnItem('lockpick',-1,0.9,-1.2); spawnItem('bow',0.8,0.9,-1.2);
@@ -256,7 +253,6 @@ function initWorld(isNew){
   for(let i=0;i<Math.round(12*S.cfg.z);i++){ const a=Math.random()*6.28,d=18+Math.random()*40; spawnEnemy(i%5===0,Math.cos(a)*d,Math.sin(a)*d); }
 }
 
-// Radial Build Menu (A or X while holding Blueprint)
 const radM = new THREE.Group(); radM.visible=false; const B_OPTS=['wall','floor','workbench','solar_panel','generator','lamp'];
 B_OPTS.forEach((o,i)=>{ const a=(i/B_OPTS.length)*6.28, s=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.07,0.02),new THREE.MeshBasicMaterial({color:0x8f4322})); s.position.set(Math.cos(a)*0.15,Math.sin(a)*0.15,0); radM.add(s); });
 cR.add(radM); radM.position.set(0,0.12,-0.15);
@@ -376,6 +372,7 @@ function start(n){ initAudio(); document.getElementById('ui').classList.add('hid
 
 let lt=performance.now();
 ren.setAnimationLoop(now=>{ const dt=Math.min(0.05,(now-lt)/1000); lt=now; if(!document.getElementById('ui').classList.contains('hide')){ cam.position.set(0,2,5); cam.lookAt(0,1,-5); } else { updateVR(dt); sim(dt); } ren.render(scene,cam); });
+}
 </script>
 </body>
 </html>
