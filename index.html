@@ -16,6 +16,7 @@ button{font:600 20px system-ui;background:#ffd166;color:#102833;border:0;border-
 <label>Loot areas and cars<input id="sl" type="range" min="0.5" max="2" step="0.25" value="1"></label>
 <label>Zombies<input id="sz" type="range" min="0" max="1.5" step="0.25" value="1"></label>
 <p>Left is less, right is more.</p><button id="make">Create world</button></div>
+<script>addEventListener('error',e=>{document.getElementById('go').textContent='Error: '+(e.message||'a game file did not load')},true)</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 let worlds=[],cur=0;
@@ -70,8 +71,8 @@ grassM=mat(0x67a843),
 groundM=new THREE.MeshLambertMaterial({vertexColors:true,map:tex('#e4e4e4',['#c4c4c4','#ffffff','#d2d8c8'],[3,7],12)});
 
 // sky follows the player
-const skyG=new THREE.SphereGeometry(120,24,16),skyC=[],horizon=new THREE.Color(0xc4e2ee),top=new THREE.Color(0x3f7fd0),tmp=new THREE.Color();
-for(let i=0;i<skyG.attributes.position.count;i++){tmp.copy(horizon).lerp(top,Math.max(0,Math.min(1,skyG.attributes.position.getY(i)/70)));skyC.push(tmp.r,tmp.g,tmp.b)}
+const skyG=new THREE.SphereGeometry(120,24,16),skyC=[],horizon=new THREE.Color(0xc4e2ee),zenith=new THREE.Color(0x3f7fd0),tmp=new THREE.Color();
+for(let i=0;i<skyG.attributes.position.count;i++){tmp.copy(horizon).lerp(zenith,Math.max(0,Math.min(1,skyG.attributes.position.getY(i)/70)));skyC.push(tmp.r,tmp.g,tmp.b)}
 skyG.setAttribute('color',new THREE.Float32BufferAttribute(skyC,3));
 const skyM=o=>new THREE.MeshBasicMaterial({fog:false,depthWrite:false,side:THREE.DoubleSide,...o});
 const sky=new THREE.Mesh(skyG,skyM({vertexColors:true}));sky.renderOrder=-2;scene.add(sky);
