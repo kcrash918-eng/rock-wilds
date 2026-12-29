@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carious</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif;user-select:none}
+  body{background:#0b0c0a;color:#dcd6c8;overflow:hidden}
+  #ui{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,9,.96);z-index:10}
+  .box{width:92%;max-width:460px;background:#161512;border:1px solid #3c362c;padding:22px;border-radius:6px}
+  h1{color:#c96a3b;text-align:center;letter-spacing:5px;margin-bottom:14px;text-transform:uppercase}
+  h2{font-size:15px;border-bottom:1px solid #2e2a23;padding-bottom:5px;margin:10px 0;text-transform:uppercase}
+  .btn{width:100%;padding:12px;background:#8f4322;color:#fff;border:1px solid #b85b32;font-weight:700;cursor:pointer;margin-top:8px;border-radius:4px}
+  .btn2{background:#24221e;border-color:#443e34}
+  .row{display:flex;justify-content:space-between;margin:8px 0;font-size:13px}
+  .hide{display:none!important}
+  #hud{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#141310;border:1px solid #3c362c;padding:8px 14px;display:flex;gap:12px;align-items:center;font-size:12px;z-index:5}
+</style>
+<script src="https://jsdelivr.net"></script>
+</head>
+<body>
+<div id="ui">
+  <div id="s1" class="box">
+    <h1>Carious</h1>
+    <button id="goW" class="btn">PLAY</button>
+    <p style="font-size:11px;color:#8c8578;margin-top:12px;line-height:1.4">Right Grip: Lift items, drop into Thigh/Right-Shoulder holsters, mount Horse/Car, open/pick Doors. Left Hip + Left Grip: Pull mag/arrow, touch weapon to reload. Left Shoulder: Drop to store in physical backpack. Blueprint + A/X: Radial Build Wheel. A: Drop.</p>
+  </div>
+  <div id="s2" class="box hide">
+    <h2>Saved Worlds</h2>
+    <div id="wList" style="max-height:100px;overflow:auto;font-size:12px;margin-bottom:8px"></div>
+    <h2>New World</h2>
+    <div class="row"><span>Food &amp; Water</span><input id="oF" type="range" min="0.5" max="2" step="0.5" value="1"></div>
+    <div class="row"><span>Loot &amp; Cars</span><input id="oL" type="range" min="0.5" max="2" step="0.5" value="1"></div>
+    <div class="row"><span>Zombies</span><input id="oZ" type="range" min="0.5" max="2" step="0.5" value="1"></div>
+    <div class="row"><span>Snap Turn</span><input id="oS" type="checkbox"></div>
+    <div class="row"><span>Seated</span><input id="oSeat" type="checkbox"></div>
+    <button id="mkW" class="btn">CREATE WORLD</button>
+    <button id="bk1" class="btn btn2">BACK</button>
+  </div>
+</div>
+<div id="hud" class="hide">
+  <span id="st">HP:100 | Armor:0 | Wood:180 | Stone:80</span>
+  <button id="vrBtn" class="btn" style="width:auto;margin:0;padding:6px 12px">ENTER VR</button>
+  <button id="svQ" class="btn btn2" style="width:auto;margin:0;padding:6px 10px">SAVE</button>
+</div>
+
+<script>
+const GUNS = { '1911':{cap:7,dmg:35,auto:0}, python:{cap:6,dmg:55,auto:0}, sniper:{cap:5,dmg:110,auto:0}, pump:{cap:6,dmg:85,auto:0}, double:{cap:2,dmg:95,auto:0}, sawed:{cap:2,dmg:90,auto:0}, m16:{cap:20,dmg:38,auto:0}, m4:{cap:30,dmg:36,auto:1} };
+let S = { id:null, name:'World 1', cfg:{f:1,l:1,z:1,snap:false,seat:false}, p:{x:0,z:0,hp:100,food:100,water:100,wood:180,stone:80,armor:0,mount:null}, tod:10, holsters:{lT:null,rT:null,rS:null}, pack:[null,null,null,null], items:[], vehs:[], doors:[] };
+const saves = () => { try { return JSON.parse(localStorage.getItem('carious_s') || '{}'); } catch(e) { return {}; } };
+const saveW = () => { if(!S.id) return; const a=saves(); a[S.id]={...S,doors:S.doors.map(d=>({x:d.x,z:d.z,lk:d.lk,op:d.op})),vehs:S.vehs.map(v=>({id:v.id,t:v.t,x:v.x,z:v.z,ry:v.ry,fuel:v.fuel}))}; localStorage.setItem('carious_s',JSON.stringify(a)); };
+
+let actx;
+const beep = (f=440,d=0.08,t='sawtooth') => { try { if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); const o=actx.createOscillator(),g=actx.createGain(); o.type=t; o.frequency.value=f; g.gain.setValueAtTime(0.25,actx.currentTime); g.gain.exponentialRampToValueAtTime(0.01,actx.currentTime+d); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime+d); } catch(e){} };
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1b201d); scene.fog = new THREE.FogExp2(0x1b201d, 0.015);
+const cam = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.08, 300);
+const rig = new THREE.Group(); rig.add(cam); scene.add(rig);
+const ren = new THREE.WebGLRenderer({antialias:true}); ren.setSize(innerWidth,innerHeight); ren.xr.enabled=true; document.body.appendChild(ren.domElement);
+
+document.getElementById('vrBtn').onclick = async () => {
+  if (!navigator.xr) return alert('Open your GitHub Pages link in Meta Quest Browser to enter VR.');
+  const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+  ren.xr.setSession(ses);
+};
+
+const hemi = new THREE.HemisphereLight(0x9ab0a6, 0x262118, 0.85), sun = new THREE.DirectionalLight(0xffe6bd, 1.2); scene.add(hemi, sun);
+
+const hAt = (x,z) => Math.hypot(x,z)<25 ? 0 : Math.sin(x*0.04)*Math.cos(z*0.04)*4 + Math.max(0,(Math.hypot(x,z)-55)*0.2);
+const gGeo = new THREE.PlaneGeometry(300,300,64,64); gGeo.rotateX(-Math.PI/2);
+for(let i=0;i<gGeo.attributes.position.count;i++){ const p=gGeo.attributes.position; p.setY(i,hAt(p.getX(i),p.getZ(i))); }
+gGeo.computeVertexNormals();
+scene.add(new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({color:0x2e3326,roughness:0.95})));
+
+const body = new THREE.Group(), armorM = new THREE.Mesh(new THREE.BoxGeometry(0.38,0.4,0.24), new THREE.MeshStandardMaterial({color:0x24282c})); armorM.position.set(0,-0.34,0.04); armorM.visible=false;
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.35,0.5,0.21), new THREE.MeshStandardMaterial({color:0x3b4236})); torso.position.set(0,-0.36,0.04);
+const hAnch = { lT:new THREE.Mesh(new THREE.BoxGeometry(0.08,0.14,0.09),new THREE.MeshStandardMaterial({color:0x593222})), rT:new THREE.Mesh(new THREE.BoxGeometry(0.08,0.14,0.09),new THREE.MeshStandardMaterial({color:0x593222})), rS:new THREE.Mesh(new THREE.BoxGeometry(0.08,0.14,0.09),new THREE.MeshStandardMaterial({color:0x593222})) };
+hAnch.lT.position.set(-0.21,-0.65,0); hAnch.rT.position.set(0.21,-0.65,0); hAnch.rS.position.set(0.2,-0.15,0.12);
+const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.11,0.11,0.11), new THREE.MeshStandardMaterial({color:0x3a3022})); pouch.position.set(-0.22,-0.5,-0.02);
+const packM = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.4,0.16), new THREE.MeshStandardMaterial({color:0x363b30})); packM.position.set(-0.08,-0.32,0.21);
+body.add(torso, armorM, hAnch.lT, hAnch.rT, hAnch.rS, pouch, packM); rig.add(body);
+
+function mkHand(left){
+  const g=new THREE.Group(), palm=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.025,0.08),new THREE.MeshStandardMaterial({color:0xc29b7e}));
+  const slv=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.15,8),new THREE.MeshStandardMaterial({color:0x3b4236})); slv.rotation.x=Math.PI/2; slv.position.z=0.08; g.add(palm,slv);
+  const fgs=[]; [-0.026,-0.009,0.008,0.025].forEach((ox,i)=>{ const b=new THREE.Group(); b.position.set(ox,0,-0.04); const s=new THREE.Mesh(new THREE.BoxGeometry(0.012,0.012,0.045),new THREE.MeshStandardMaterial({color:0xc29b7e})); s.position.z=-0.022; b.add(s); g.add(b); fgs.push({b,idx:i===0}); });
+  let wCtx=null,wTex=null;
+  if(left){ const c=document.createElement('canvas'); c.width=128; c.height=64; wCtx=c.getContext('2d'); wTex=new THREE.CanvasTexture(c); const sc=new THREE.Mesh(new THREE.PlaneGeometry(0.036,0.022),new THREE.MeshBasicMaterial({map:wTex})); sc.position.set(0,0.046,0.05); sc.rotation.x=-Math.PI/2; g.add(sc); }
+  return {g,fgs,wCtx,wTex,held:null,mag:null};
+}
+const cL=ren.xr.getController(0), cR=ren.xr.getController(1); rig.add(cL,cR);
+const hL=mkHand(true), hR=mkHand(false); cL.add(hL.g); cR.add(hR.g);
+
+const meshes = new Map(), enemies = [], benches = [];
+const box = (w,h,d,x,y,z,col) => { const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:col,roughness:0.85})); m.position.set(x,y,z); scene.add(m); return m; };
+
+function mkItemMesh(it){
+  const cols={blueprint:0x255891,gas_can:0x9e2a22,solar_panel:0x1b3263,generator:0x5e3422,lamp:0xd4a94e,apple:0x9e241b,armor_vest:0x24282c,lockpick:0x8a857c,bow:0x5e4126,arrow:0x7a5c38};
+  const g=new THREE.Group(), m=new THREE.Mesh(new THREE.BoxGeometry(it.t==='solar_panel'?0.7:0.16, it.t==='solar_panel'?0.06:0.14, GUNS[it.t]?0.45:0.22), new THREE.MeshStandardMaterial({color:cols[it.t]||0x4d4944}));
+  g.add(m);
+  if(it.t==='lamp'){ const pt=new THREE.PointLight(0xffcf75,0,14); pt.position.y=0.2; g.add(pt); g.userData.pt=pt; }
+  g.position.set(it.x,it.y,it.z); scene.add(g); meshes.set(it.id,g); return g;
+}
+function spawnItem(t,x,y,z){ const it={id:'i'+Math.random().toString(36).slice(2,8),t,x,y,z,ammo:GUNS[t]?GUNS[t].cap:0,fuel:t==='generator'?60:0}; S.items.push(it); mkItemMesh(it); return it; }
+
+function buildHome(t,cx,cz){
+  const y=hAt(cx,cz), col=t==='police'?0x323d4a:t==='cave'?0x262423:0x5c5b56;
+  box(9,0.2,9,cx,y+0.1,cz,0x47494a); box(9.2,0.25,9.2,cx,y+3.5,cz,col);
+  box(0.3,3.5,9,cx-4.5,y+1.75,cz,col); box(0.3,3.5,9,cx+4.5,y+1.75,cz,col); box(9,3.5,0.3,cx,y+1.75,cz-4.5,col);
+  box(3.6,3.5,0.3,cx-2.7,y+1.75,cz+4.5,col); box(3.6,3.5,0.3,cx+2.7,y+1.75,cz+4.5,col); box(5,3.5,0.25,cx-1.8,y+1.75,cz,col);
+  box(1.7,0.8,0.9,cx-2,y+0.4,cz+1.8,0x4a3726); box(0.5,0.5,0.5,cx-2,y+0.25,cz+2.6,0x4a3726); box(1.2,0.5,2.1,cx+2.3,y+0.25,cz-2.3,0x3b4236);
+  spawnItem('lamp',cx-2,y+0.95,cz+1.8);
+  const piv=new THREE.Group(); piv.position.set(cx-0.65,y,cz+4.5);
+  const dm=new THREE.Mesh(new THREE.BoxGeometry(1.3,2.3,0.12),new THREE.MeshStandardMaterial({color:0x593222})); dm.position.set(0.65,1.15,0); piv.add(dm); scene.add(piv);
+  S.doors.push({x:cx,z:cz+4.5,lk:t==='police',op:false,piv});
+}
+
+function spawnVeh(t,x,z){ const y=hAt(x,z), m=box(t==='car'?1.8:0.6, t==='car'?1.0:0.8, t==='car'?3.4:1.6, x,y+0.6,z, t==='horse'?0x5e4126:0x6e3522); const v={id:'v'+S.vehs.length,t,x,z,ry:0,fuel:t==='horse',m}; S.vehs.push(v); }
+function spawnEnemy(armed,x,z){ const y=hAt(x,z), m=box(0.45,1.7,0.3,x,y+0.85,z,armed?0x3a4236:0x667058); enemies.push({m,armed,hp:armed?90:60,x,z}); }
+
+function initWorld(isNew){
+  ['police','gas','apartment','house','cave'].forEach((t,i)=>{ const p=[[-14,-8],[14,14],[-22,18],[22,-16],[0,-28]][i]; buildHome(t,p[0],p[1]); });
+  if(isNew){
+    spawnItem('blueprint',-0.4,0.9,-1.2); spawnItem('1911',0.3,0.9,-1.2); spawnItem('lockpick',-1,0.9,-1.2);
+    spawnItem('gas_can',13.5,0.3,13.5); spawnItem('solar_panel',-1.2,0.3,-26.5); spawnItem('generator',1.2,0.3,-26.5);
+    spawnItem('armor_vest',-14,0.9,-9); spawnItem('m4',-14.8,0.9,-9); spawnItem('sniper',-13.2,0.9,-9);
+    for(let i=0;i<18;i++){ const tx=(Math.random()-0.5)*95,tz=(Math.random()-0.5)*95; if(Math.hypot(tx,tz)>10){ const ty=hAt(tx,tz); box(0.7,4.2,0.7,tx,ty+2.1,tz,0x4a3726); box(2.6,2.2,2.6,tx,ty+4.5,tz,0x253820); spawnItem('apple',tx+0.8,ty+2,tz); } }
+    spawnVeh('horse',5,-5); spawnVeh('car',16,10); spawnVeh('motorcycle',-18,8);
+  } else {
+    S.items.forEach(it=>mkItemMesh(it));
+    const sv=[...S.vehs]; S.vehs=[]; sv.forEach(v=>{ spawnVeh(v.t,v.x,v.z); const nv=S.vehs[S.vehs.length-1]; nv.ry=v.ry; nv.fuel=v.fuel; nv.m.rotation.y=v.ry; });
+  }
+  for(let i=0;i<Math.round(10*S.cfg.z);i++){ const a=Math.random()*6.28,d=18+Math.random()*38; spawnEnemy(i%5===0,Math.cos(a)*d,Math.sin(a)*d); }
+}
+
+const radM = new THREE.Group(); radM.visible=false; const B_OPTS=['wall','floor','workbench','solar_panel','generator','lamp'];
+B_OPTS.forEach((o,i)=>{ const a=(i/B_OPTS.length)*6.28, s=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.07,0.02),new THREE.MeshBasicMaterial({color:0x8f4322})); s.position.set(Math.cos(a)*0.15,Math.sin(a)*0.15,0); radM.add(s); });
+cR.add(radM); radM.position.set(0,0.12,-0.15);
+
+function doBuild(t){
+  const f=new THREE.Vector3(0,0,-2.4).applyQuaternion(rig.quaternion), bx=rig.position.x+f.x, bz=rig.position.z+f.z, by=hAt(bx,bz);
+  if(['solar_panel','generator','lamp'].includes(t)) spawnItem(t,bx,by+0.3,bz);
+  else if(t==='workbench'&&S.p.wood>=150&&S.p.stone>=50){ S.p.wood-=150; S.p.stone-=50; box(1.5,0.9,0.8,bx,by+0.45,bz,0x5e4126); benches.push({x:bx,z:bz}); }
+  else if(S.p.wood>=25){ S.p.wood-=25; box(3,t==='floor'?0.2:3,t==='floor'?3:0.25,bx,by+(t==='floor'?0.1:1.5),bz,0x5e4126); }
+  beep(680); saveW();
+}
+
+const prev={rG:0,lG:0,rT:0,a:0,x:0};
+function updateVR(dt){
+  const ses=ren.xr.getSession(); if(!ses) return;
+  for(const src of ses.inputSources){
+    if(!src.gamepad) continue;
+    const gp=src.gamepad, R=src.handedness==='right', H=R?hR:hL, C=R?cR:cL;
+    const trg=gp.buttons[0]?.value||0, grp=gp.buttons[1]?.value||0, btnA=gp.buttons[4]?.pressed||false;
+    H.fgs.forEach(f=>f.b.rotation.x=-(f.idx?trg:grp)*1.3);
+    const sx=gp.axes[2]||0, sy=gp.axes[3]||0;
+    if(!R&&(Math.abs(sx)>0.15||Math.abs(sy)>0.15)){ const y=rig.rotation.y, spd=S.p.mount?9:4.2; rig.position.x+=(Math.sin(y)*sy+Math.cos(y)*sx)*spd*dt; rig.position.z+=(Math.cos(y)*sy-Math.sin(y)*sx)*spd*dt; rig.position.y=hAt(rig.position.x,rig.position.z)+(S.cfg.seat?0.45:0); }
+    if(R&&Math.abs(sx)>0.4) rig.rotation.y-=sx*(S.cfg.snap?3:1.8)*dt;
+    const wp=new THREE.Vector3(); C.getWorldPosition(wp);
+
+    if(R){
+      const gd=grp>0.65;
+      if(gd&&!prev.rG){
+        S.doors.forEach(d=>{ if(Math.hypot(wp.x-d.x,wp.z-d.z)<1.8){ if(d.lk&&hR.held?.t==='lockpick') d.lk=false; if(!d.lk){ d.op=!d.op; d.piv.rotation.y=d.op?1.57:0; beep(420); } } });
+        S.vehs.forEach(v=>{ if(Math.hypot(wp.x-v.x,wp.z-v.z)<2.2){ if(S.p.mount===v.id) S.p.mount=null; else if(v.t==='horse'||v.fuel||hR.held?.t==='gas_can'){ if(hR.held?.t==='gas_can') v.fuel=true; S.p.mount=v.id; } saveW(); } });
+        if(!hR.held){ for(const it of S.items){ const m=meshes.get(it.id), ip=new THREE.Vector3(); m.getWorldPosition(ip); if(wp.distanceTo(ip)<0.45){ hR.held=it; cR.add(m); m.position.set(0,0,-0.05); if(it.t==='armor_vest'){S.p.armor=100;armorM.visible=true;} break; } } }
+      } else if(!gd&&prev.rG&&hR.held){
+        const it=hR.held, m=meshes.get(it.id); let ok=false;
+        for(const [k,a] of Object.entries(hAnch)){ const ap=new THREE.Vector3(); a.getWorldPosition(ap); if(wp.distanceTo(ap)<0.28){ a.add(m); m.position.set(0,0,0); ok=true; beep(600); break; } }
+        const pp=new THREE.Vector3(); packM.getWorldPosition(pp);
+        if(!ok&&wp.distanceTo(pp)<0.35){ packM.add(m); m.position.set(0,0.08,0); ok=true; beep(720); }
+        if(!ok){ scene.add(m); it.x=wp.x; it.y=Math.max(hAt(wp.x,wp.z)+0.08,wp.y); it.z=wp.z; m.position.set(it.x,it.y,it.z); }
+        hR.held=null; saveW();
+      }
+      prev.rG=gd;
+
+      if(hR.held&&hR.held.t==='apple'){ const hp=new THREE.Vector3(); cam.getWorldPosition(hp); if(wp.distanceTo(hp)<0.25){ S.p.food=Math.min(100,S.p.food+30); cR.remove(meshes.get(hR.held.id)); S.items=S.items.filter(x=>x.id!==hR.held.id); hR.held=null; beep(320); } }
+      if(btnA&&!prev.a){ if(hR.held?.t==='blueprint') radM.visible=!radM.visible; else if(hR.held){ const it=hR.held,m=meshes.get(it.id); scene.add(m); it.x=wp.x; it.y=hAt(wp.x,wp.z)+0.1; it.z=wp.z; m.position.set(it.x,it.y,it.z); hR.held=null; } }
+      prev.a=btnA;
+
+      const td=trg>0.7;
+      if(radM.visible&&td&&!prev.rT){ const idx=Math.floor(((Math.atan2(sy,sx)+Math.PI)/6.28)*B_OPTS.length)%B_OPTS.length; doBuild(B_OPTS[idx]); radM.visible=false; }
+      else if(hR.held&&GUNS[hR.held.t]&&td&&(!prev.rT||GUNS[hR.held.t].auto)&&hR.held.ammo>0){
+        hR.held.ammo--; beep(140,0.22);
+        const o=new THREE.Vector3(), d=new THREE.Vector3(0,0,-1); cR.getWorldPosition(o); d.applyQuaternion(cR.getWorldQuaternion(new THREE.Quaternion())).normalize();
+        const ray=new THREE.Raycaster(o,d,0.1,120);
+        for(const en of enemies){ if(ray.intersectObject(en.m).length){ en.hp-=GUNS[hR.held.t].dmg; if(en.hp<=0){ scene.remove(en.m); if(en.armed) spawnItem('1911',en.x,hAt(en.x,en.z)+0.3,en.z); enemies.splice(enemies.indexOf(en),1); } break; } }
+      }
+      prev.rT=td;
+    } else {
+      const lgd=grp>0.65, pp=new THREE.Vector3(); pouch.getWorldPosition(pp);
+      if(lgd&&!prev.lG&&wp.distanceTo(pp)<0.28){ hL.mag=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.09,0.045),new THREE.MeshStandardMaterial({color:0x6e3522})); cL.add(hL.mag); beep(480); }
+      else if(!lgd&&prev.lG&&hL.mag){ cL.remove(hL.mag); hL.mag=null; }
+      prev.lG=lgd;
+      if(hL.mag&&hR.held&&GUNS[hR.held.t]){ const rp=new THREE.Vector3(); cR.getWorldPosition(rp); if(wp.distanceTo(rp)<0.22){ hR.held.ammo=GUNS[hR.held.t].cap; cL.remove(hL.mag); hL.mag=null; beep(880); } }
+      if(btnA&&!prev.x&&hR.held?.t==='blueprint') radM.visible=!radM.visible;
+      prev.x=btnA;
+    }
+  }
+}
+
+let zT=0;
+function sim(dt){
+  S.tod=(S.tod+dt*0.08)%24; const day=S.tod>=6&&S.tod<=19.5;
+  sun.intensity=day?1.3:0.06; hemi.intensity=day?0.85:0.12; scene.background.setHex(day?0x3a4742:0x050608); scene.fog.color.setHex(day?0x3a4742:0x050608);
+  if(hL.wCtx){ hL.wCtx.fillStyle='#08140b'; hL.wCtx.fillRect(0,0,128,64); hL.wCtx.fillStyle='#42f575'; hL.wCtx.font='bold 28px monospace'; hL.wCtx.fillText(String(Math.floor(S.tod)).padStart(2,'0')+':'+String(Math.floor((S.tod%1)*60)).padStart(2,'0'),20,42); hL.wTex.needsUpdate=true; }
+  const pwr=S.items.filter(i=>(i.t==='solar_panel'&&day)||(i.t==='generator'&&i.fuel>0));
+  S.items.forEach(i=>{ if(i.t==='generator'&&i.fuel>0) i.fuel-=dt*0.2; if(i.t==='lamp'){ const m=meshes.get(i.id); if(m?.userData.pt) m.userData.pt.intensity=pwr.some(p=>Math.hypot(p.x-i.x,p.z-i.z)<16)?2.5:0; } });
+  if(S.p.mount){ const v=S.vehs.find(x=>x.id===S.p.mount); if(v){ v.x=rig.position.x; v.z=rig.position.z; v.ry=rig.rotation.y; v.m.position.set(v.x,hAt(v.x,v.z)+0.6,v.z); v.m.rotation.y=v.ry; } }
+  zT-=dt;
+  enemies.forEach(e=>{ const dx=rig.position.x-e.x, dz=rig.position.z-e.z, d=Math.hypot(dx,dz); if(d<26&&d>1.3){ e.x+=(dx/d)*(day?1.3:2.1)*dt; e.z+=(dz/d)*(day?1.3:2.1)*dt; e.m.position.set(e.x,hAt(e.x,e.z)+0.85,e.z); if(zT<=0&&!e.armed){ beep(62,0.7); zT=5; } } });
+  document.getElementById('st').textContent=`HP:${S.p.hp} | Armor:${S.p.armor} | Food:${S.p.food} | Wood:${S.p.wood} | Stone:${S.p.stone}`;
+}
+
+document.getElementById('goW').onclick=()=>{ document.getElementById('s1').classList.add('hide'); document.getElementById('s2').classList.remove('hide'); const l=document.getElementById('wList'),w=saves(); l.innerHTML=''; Object.keys(w).forEach(k=>{ const b=document.createElement('button'); b.className='btn'; b.textContent='Load '+w[k].name; b.onclick=()=>{ S=w[k]; start(false); }; l.appendChild(b); }); };
+document.getElementById('bk1').onclick=()=>{ document.getElementById('s2').classList.add('hide'); document.getElementById('s1').classList.remove('hide'); };
+document.getElementById('mkW').onclick=()=>{ S.id='w'+Date.now(); S.name='World '+(Object.keys(saves()).length+1); S.cfg={f:+oF.value,l:+oL.value,z:+oZ.value,snap:oS.checked,seat:oSeat.checked}; start(true); };
+document.getElementById('svQ').onclick=()=>{ S.p.x=rig.position.x; S.p.z=rig.position.z; saveW(); location.reload(); };
+function start(n){ document.getElementById('ui').classList.add('hide'); document.getElementById('hud').classList.remove('hide'); initWorld(n); rig.position.set(S.p.x,hAt(S.p.x,S.p.z),S.p.z); saveW(); }
+
+let lt=performance.now();
+ren.setAnimationLoop(now=>{ const dt=Math.min(0.05,(now-lt)/1000); lt=now; if(!document.getElementById('ui').classList.contains('hide')){ cam.position.set(0,2,5); cam.lookAt(0,1,-5); } else { updateVR(dt); sim(dt); } ren.render(scene,cam); });
+</script>
+</body>
+</html>
