@@ -8,7 +8,7 @@ select,input{width:100%;font-size:18px;margin:4px 0}
 button{font:600 20px system-ui;background:#ffd166;color:#102833;border:0;border-radius:8px;padding:14px 22px}
 </style></head><body>
 <div id="ui"><h2 style="margin:0 0 8px">Rock Wilds</h2>
-<p>Left stick moves, right stick turns. Swing your rock at trees and boulders. Craft a blueprint in the backpack menu and hold it to build. A: next piece. Trigger: place. Right grip: open doors and trapdoors, or upgrade to stone. X: remove. Rock mode near a campfire, right grip cooks. Reach your left hand to your left shoulder for the backpack. Hold right trigger to drag items to the hotbar. B switches hotbar slot, trigger uses the item. Crates in ruins hold food, water, guns and ammo.</p>
+<p>Left stick moves, right stick turns. Swing your rock at trees and boulders. Craft a blueprint in the backpack menu and hold it to build. A: building menu. Left Y: backpack and crafting. Right grip at your hip or right shoulder draws a gun. Trigger: place. Right grip: open doors and trapdoors, or upgrade to stone. X: remove. Rock mode near a campfire, right grip cooks. Reach your left hand to your left shoulder for the backpack. Hold right trigger to drag items to the hotbar. B switches hotbar slot, trigger uses the item. Crates in ruins hold food, water, guns and ammo.</p>
 <label>World<select id="worlds"></select></label>
 <button id="go" disabled>Checking for VR</button>
 <h3>New world</h3><input id="name" placeholder="World name">
@@ -199,8 +199,8 @@ function draw(){
 }
 hud.scale.set(.6,.3,1);
 
-const woodM=mat(0xffffff,tex('#a9743f',['#8f5f32','#bd8a52'],[30,2],1,x=>{x.fillStyle='#5a3a1e';for(let i=0;i<256;i+=42){x.fillRect(i,0,3,256)}})),
-stoneM=mat(0xffffff,tex('#9a9aa2',['#85858d','#b0b0b6'],[5,5],1,x=>{x.fillStyle='#5f5f66';for(let j=0;j<8;j++){x.fillRect(0,j*32,256,3);for(let i=(j%2)*32;i<256;i+=64)x.fillRect(i,j*32,3,32)}}));
+const woodM=mat(0xffffff,tex('#a9743f',['#8f5f32','#bd8a52'],[30,2],1,x=>{x.fillStyle='#5a3a1e';for(let i=0;i<256;i+=42){x.fillRect(i,0,3,256)}}));
+const stoneM=mat(0xffffff,tex('#9a9aa2',['#85858d','#b0b0b6'],[5,5],1,x=>{x.fillStyle='#5f5f66';for(let j=0;j<8;j++){x.fillRect(0,j*32,256,3);for(let i=(j%2)*32;i<256;i+=64)x.fillRect(i,j*32,3,32)}}));
 const ghostM=new THREE.MeshBasicMaterial({color:0x44aaff,transparent:true,opacity:.4,depthWrite:false});
 const built=new Map(),floors=new Map(),fireM=new THREE.MeshBasicMaterial({color:0xff7a1a});
 function shape(type,m){
@@ -262,7 +262,7 @@ let ghost=null,plan=null;
 function say(t){note=t;draw();setTimeout(()=>{note='';draw()},1500)}
 function preview(){
   if(ghost){scene.remove(ghost);ghost.traverse(m=>m.geometry&&m.geometry.dispose());ghost=null}
-  const type=building?PIECES[pick]:bar[sel]==='trapdoor'&&inv.trapdoor?'ceiling':null;
+  const type=building?PIECES[pick]:current()==='trapdoor'&&inv.trapdoor?'ceiling':null;
   plan=null;if(!type||!hand||panel.visible)return;
   hand.getWorldPosition(from);hand.getWorldQuaternion(q);dir.set(0,0,-1).applyQuaternion(q);
   plan=slot(target(),type);
@@ -323,11 +323,13 @@ let hand=null,grip=null,cool=0;
 const held=new THREE.Mesh(rockG.clone().scale(.15,.13,.17),rockM),last=new THREE.Vector3(),tip=new THREE.Vector3();
 [0,1].forEach(n=>{
   const c=renderer.xr.getController(n),g=renderer.xr.getControllerGrip(n);rig.add(c,g);
-  c.addEventListener('connected',e=>{if(e.data.handedness==='right'){hand=c;grip=g;g.add(held,held2,...guns)}
-    if(e.data.handedness==='left'){lefty=g;g.add(watch)}});
+  c.addEventListener('connected',e=>{if(e.data.handedness==='right'){hand=c;grip=g;g.add(held,makeHand('right'));
+      initModels();c.add(...Object.values(models));
+      c.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-.08),new THREE.Vector3(0,0,-1.4)]),new THREE.LineBasicMaterial({color:0xffd166,transparent:true,opacity:.6})));equip()}
+    if(e.data.handedness==='left'){lefty=g;g.add(watch,makeHand('left'))}});
 });
 function swing(dt){
-  cool-=dt;if(!grip||building||panel.visible||bar[sel]!=='rock')return;
+  cool-=dt;if(!grip||building||panel.visible||current()!=='rock')return;
   const speed=grip.position.distanceTo(last)/dt;last.copy(grip.position);
   if(cool>0||speed<1.2)return;
   grip.getWorldPosition(tip);
@@ -438,12 +440,6 @@ function drink(){
   if(!inv.water)return say('No water');
   inv.water--;thirst=Math.min(100,thirst+40);say('Drank water');
 }
-const guns=[[.3,.11],[.6,.07]].map(([len,w])=>{
-  const g=new THREE.Group(),m=mat(0x33363b);
-  const barrel=new THREE.Mesh(new THREE.BoxGeometry(.05,w*.7,len),m);barrel.position.z=-len/2;
-  const stock=new THREE.Mesh(new THREE.BoxGeometry(.04,.12,.06),m);stock.position.y=-.07;
-  g.add(barrel,stock);g.visible=false;return g;
-});
 const tracer=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffee88}));
 tracer.frustumCulled=false;tracer.visible=false;scene.add(tracer);
 function shoot(){
@@ -470,7 +466,89 @@ function kill(i){if(mobs[i].kind!=='zombie'){inv.raw+=2;say('Got 2 raw meat')}dr
 const NAMES={rock:'Rock',pistol:'Pistol',shotgun:'Shotgun',cooked:'Cooked meat',cans:'Canned food',water:'Water',raw:'Raw meat',bandage:'Bandage',clothes:'New clothes',blueprint:'Blueprint',door:'Door',trapdoor:'Trapdoor',wood:'Wood',stone:'Stone',ammo:'Ammo'};
 const bar=['rock',null,null,null];
 let sel=0,drag=null,lefty=null,atShoulder=false,aimSpot=null;
-const held2=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.14,8),mat(0xffffff));held2.visible=false;
+const shiny=c=>new THREE.MeshPhongMaterial({color:c,shininess:70,specular:0x777777});
+const gunM=shiny(0x2b2f36),steelM=shiny(0x9aa0a8),gripM=shiny(0x5a3418),skinM=mat(0xc89072),cuffM=mat(0x39452f);
+function part(g,geo,m,x=0,y=0,z=0){const b=new THREE.Mesh(geo,m);b.position.set(x,y,z);g.add(b);return b}
+function profile(pts,d){
+  const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));
+  return new THREE.ExtrudeGeometry(sh,{depth:d,bevelThickness:.004,bevelSize:.004,bevelSegments:2}).rotateY(Math.PI/2).translate(-d/2,0,0);
+}
+const tube=(r,l,m,g,x,y,z)=>part(g,new THREE.CylinderGeometry(r,r,l,16),m,x,y,z).rotateX(Math.PI/2);
+const lathe=pts=>new THREE.LatheGeometry(pts.map(p=>new THREE.Vector2(p[0],p[1])),20);
+function makeItem(k){
+  const g=new THREE.Group();
+  if(k==='pistol'){
+    part(g,profile([[-.06,.015],[.15,.015],[.15,.058],[.135,.066],[-.05,.066],[-.065,.05]],.028),gunM);
+    part(g,profile([[-.05,.018],[.01,.018],[-.02,-.095],[-.075,-.085]],.03),gripM);
+    part(g,new THREE.TorusGeometry(.022,.004,6,16,Math.PI),gunM,0,.015,-.035).rotation.set(0,Math.PI/2,Math.PI);
+    tube(.01,.02,steelM,g,0,.045,-.16);part(g,new THREE.BoxGeometry(.008,.012,.012),gunM,0,.074,-.14);
+    for(let i=0;i<5;i++)part(g,new THREE.BoxGeometry(.038,.038,.004),steelM,0,.045,.012+i*.009);
+  }else if(k==='shotgun'){
+    part(g,profile([[-.34,-.085],[-.34,.02],[-.17,.035],[-.05,.04],[-.04,-.005],[-.12,-.02]],.034),gripM);
+    part(g,profile([[-.06,-.01],[.09,-.01],[.09,.05],[-.05,.05]],.042),gunM);
+    for(const x of[-.012,.012])tube(.012,.46,gunM,g,x,.034,-.32);
+    part(g,profile([[.13,-.012],[.31,0],[.31,.025],[.13,.022]],.044),gripM);
+    part(g,new THREE.SphereGeometry(.005,8,6),steelM,0,.05,-.545);
+  }else if(k==='water'){
+    part(g,lathe([[0,-.1],[.033,-.095],[.036,-.05],[.031,-.035],[.036,-.02],[.036,.05],[.013,.085],[.013,.105]]),new THREE.MeshPhongMaterial({color:0x8fd0ff,transparent:true,opacity:.6,shininess:100}));
+    tube(.016,.022,shiny(0x1f5fd0),g,0,.115,0).rotation.x=0;
+    part(g,new THREE.CylinderGeometry(.0375,.0375,.05,20,1,true),shiny(0xf2f5f8),0,.012,0);
+  }else if(k==='cans'){
+    part(g,new THREE.CylinderGeometry(.04,.04,.11,24),steelM);part(g,new THREE.CylinderGeometry(.0412,.0412,.075,24,1,true),shiny(0xb4352c));
+    for(const y of[-.055,.055])part(g,new THREE.TorusGeometry(.039,.004,6,24),steelM,0,y,0).rotation.x=Math.PI/2;
+  }else if(k==='cooked'||k==='raw'){
+    part(g,lumpy(new THREE.SphereGeometry(.055,16,12),.15,60),shiny(k==='raw'?0xc4515c:0x7a3f1f)).scale.set(1,.75,1.35);
+    tube(.011,.09,shiny(0xeee4cf),g,0,0,.1);for(const x of[-.012,.012])part(g,new THREE.SphereGeometry(.015,10,8),shiny(0xeee4cf),x,0,.145);
+  }else if(k==='bandage'){
+    part(g,new THREE.TorusGeometry(.033,.022,12,24),mat(0xf1ede2));part(g,new THREE.BoxGeometry(.05,.004,.046),mat(0xf1ede2),.03,-.055,0);
+  }else if(k==='clothes'){
+    [0x55688c,0x6d7f55,0x8c5a48].forEach((c,i)=>part(g,lumpy(new THREE.SphereGeometry(.08,14,10),.08,40),mat(c),0,i*.028-.03,0).scale.set(1,.22,.85));
+  }else if(k==='blueprint'){
+    tube(.028,.24,shiny(0x2563c9),g,0,0,0);for(const z of[-.12,.12])part(g,new THREE.TorusGeometry(.022,.007,8,20),mat(0xdbe8ff),0,0,z);
+    tube(.03,.02,gripM,g,0,0,.03);
+  }else if(k==='door'||k==='trapdoor'){
+    const h=k==='door'?.2:.13;part(g,new THREE.BoxGeometry(.11,h,.014),woodM);
+    for(const y of[-h*.3,h*.3])part(g,new THREE.BoxGeometry(.1,.012,.02),gunM,0,y,0);part(g,new THREE.SphereGeometry(.01,10,8),steelM,.035,0,.014);
+  }
+  return g;
+}
+function makeHand(side){
+  const h=new THREE.Group(),x=side==='left'?-1:1;
+  part(h,new THREE.SphereGeometry(.035,16,12),skinM,x*.028,0,.008).scale.set(.55,1.15,1.35);
+  for(let i=0;i<4;i++){
+    const f=part(h,new THREE.TorusGeometry(.028,.0095-i*.0006,10,20,Math.PI*1.15),skinM,0,0,-.028+i*.019);f.rotation.z=Math.PI*(side==='left'?.95:.9);
+    part(h,new THREE.SphereGeometry(.0095-i*.0006,10,8),skinM,x*.028,-.008,-.028+i*.019);
+  }
+  part(h,new THREE.CylinderGeometry(.009,.012,.055,10),skinM,x*.012,.012,-.043).rotation.set(0,0,x*1.1);
+  part(h,new THREE.CylinderGeometry(.026,.031,.09,16),skinM,x*.014,.075,.012);
+  part(h,new THREE.CylinderGeometry(.034,.042,.2,16),cuffM,x*.014,.21,.012);
+  return h;
+}
+let models=null,drawn=null;
+const current=()=>drawn||bar[sel];
+const body=new THREE.Group(),holsters={pistol:[.23,-.62,0],shotgun:[.2,-.18,.2]};
+for(const k in holsters){
+  const h=new THREE.Group();h.position.set(...holsters[k]);body.add(h);holsters[k]=h;
+}
+rig.add(body);
+function initModels(){
+  models={};for(const k of['pistol','shotgun','water','cans','cooked','raw','bandage','clothes','blueprint','door','trapdoor']){models[k]=makeItem(k);models[k].visible=false}
+  for(const k in holsters){const m=makeItem(k);m.rotation.x=-Math.PI/2;holsters[k].add(m);
+    part(holsters[k],new THREE.CylinderGeometry(.035,.028,.14,12,1,true),new THREE.MeshLambertMaterial({color:0x3b2616,side:THREE.DoubleSide}),0,-.06,0)}
+}
+function wear(){
+  const x=camera.getWorldDirection(aim).x,z=aim.z;
+  camera.getWorldPosition(body.position);rig.worldToLocal(body.position);
+  body.rotation.y=Math.atan2(-x,-z)-rig.rotation.y;body.updateMatrixWorld(true);
+  holsters.pistol.visible=owned[1]&&current()!=='pistol';holsters.shotgun.visible=owned[2]&&current()!=='shotgun';
+}
+function holster(){
+  grip.getWorldPosition(tip);
+  for(const k in holsters){
+    if(!owned[k==='pistol'?1:2]||holsters[k].getWorldPosition(aim).distanceTo(tip)>.28)continue;
+    drawn=current()===k?null:k;if(!drawn&&bar[sel]===k)drawn='rock';equip();buzz();return true;
+  }
+}
 const pc=document.createElement('canvas');pc.width=512;pc.height=384;
 const pt=new THREE.CanvasTexture(pc);pt.minFilter=THREE.LinearFilter;
 const panel=new THREE.Mesh(new THREE.PlaneGeometry(.8,.6),new THREE.MeshBasicMaterial({map:pt,transparent:true,depthTest:false,fog:false}));
@@ -478,11 +556,10 @@ panel.renderOrder=5;panel.visible=false;rig.add(panel);
 const bag=()=>Object.keys(NAMES).filter(k=>k==='rock'||(k==='pistol'?owned[1]:k==='shotgun'?owned[2]:inv[k]>0));
 const count=k=>k in inv?' x'+inv[k]:'';
 function equip(){
-  const item=bar[sel];building=item==='blueprint'&&inv.blueprint>0;
+  const item=current();building=item==='blueprint'&&inv.blueprint>0;
   weapon=item==='pistol'?1:item==='shotgun'?2:0;
-  held.visible=item==='rock';guns.forEach((g,i)=>g.visible=weapon===i+1);
-  const color={cooked:0x8a4b2a,cans:0xb8bcc4,water:0x4aa8ff,raw:0xd9606a,blueprint:0x2266ff,bandage:0xffffff,clothes:0x556b8f,door:0xa9743f,trapdoor:0x8a5a2f}[item];
-  held2.visible=!!color;if(color)held2.material.color.set(color);
+  held.visible=item==='rock';
+  if(models)for(const k in models)models[k].visible=k===item&&(k in inv?inv[k]>0:true);
   draw();
 }
 function paint(){
@@ -491,8 +568,9 @@ function paint(){
     c.fillStyle=JSON.stringify(aimSpot)===key?'#c28b1e':on?'#4d7f66':'#24505f';c.fillRect(x+3,y+3,w-6,h-6);
     c.fillStyle='#fff';c.font='bold 17px sans-serif';c.fillText(text,x+w/2,y+h/2+6);
   };
-  ['Backpack','Crafting'].forEach((t,i)=>cell(i*256,0,256,42,t,JSON.stringify({tab:i}),tab===i));
-  if(tab)Object.keys(CRAFT).forEach((k,i)=>{cell(i*170,60,170,90,NAMES[k],JSON.stringify({craft:i}));c.fillText(CRAFT[k]+' wood',i*170+85,170)});
+  ['Backpack','Crafting','Build'].forEach((t,i)=>cell(i*170,0,170,42,t,JSON.stringify({tab:i}),tab===i));
+  if(tab===2)PIECES.forEach((k,i)=>cell((i%3)*170,56+Math.floor(i/3)*100,170,90,k+' ('+COST[k]+')',JSON.stringify({piece:i}),pick===i));
+  else if(tab)Object.keys(CRAFT).forEach((k,i)=>{cell(i*170,60,170,90,NAMES[k],JSON.stringify({craft:i}));c.fillText(CRAFT[k]+' wood',i*170+85,170)});
   else bag().forEach((k,i)=>cell((i%4)*128,44+Math.floor(i/4)*60,128,60,NAMES[k]+count(k),JSON.stringify({hot:false,i})));
   bar.forEach((k,i)=>cell(i*128,300,128,80,k?NAMES[k]+count(k):'',JSON.stringify({hot:true,i}),i===sel));
   pt.needsUpdate=true;
@@ -500,15 +578,15 @@ function paint(){
 function toggleBag(){
   panel.visible=!panel.visible;drag=null;
   if(panel.visible){
-    const cam=renderer.xr.getCamera(camera);cam.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+    const cam=camera;cam.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
     panel.position.setFromMatrixPosition(cam.matrixWorld).addScaledVector(fwd,.9);panel.position.y-=.15;
-    rig.updateMatrixWorld();panel.lookAt(head.setFromMatrixPosition(cam.matrixWorld));rig.worldToLocal(panel.position);
+    rig.updateMatrixWorld();rig.worldToLocal(panel.position);panel.lookAt(head.setFromMatrixPosition(cam.matrixWorld));
     paint();
   }
 }
 function backpack(){
   if(lefty){
-    const cam=renderer.xr.getCamera(camera);cam.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+    const cam=camera;cam.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
     lefty.getWorldPosition(tip).sub(aim.setFromMatrixPosition(cam.matrixWorld));
     const side=-tip.x*fwd.z+tip.z*fwd.x,front=tip.x*fwd.x+tip.z*fwd.z;
     const inside=side<-.05&&side>-.4&&front<.05&&front>-.35&&tip.y>-.35&&tip.y<.1;
@@ -521,8 +599,10 @@ function backpack(){
   const h=ray.intersectObject(panel)[0];let spot=null;
   if(h){
     const x=Math.floor(h.uv.x*4),y=(1-h.uv.y)*384;
-    if(y<42)spot={tab:x<2?0:1};
+    const col=Math.min(2,Math.floor(h.uv.x*3));
+    if(y<42)spot={tab:col};
     else if(y>=300)spot={hot:true,i:x};
+    else if(tab===2){const n=Math.floor((y-56)/100)*3+col;if(y>=56&&n<PIECES.length)spot={piece:n}}
     else if(tab){const n=Math.floor(h.uv.x*512/170);if(y>=60&&y<150&&n<3)spot={craft:n}}
     else if(y>=44&&y<284)spot={hot:false,i:Math.floor((y-44)/60)*4+x};
   }
@@ -532,10 +612,11 @@ function craft(k){
   if(k==='blueprint'&&inv.blueprint)return say('You already have one');
   if(inv.wood<CRAFT[k])return say('Need more wood');
   inv.wood-=CRAFT[k];inv[k]++;
-  const free=bar.indexOf(null);if(!bar.includes(k)&&free>=0)bar[free]=k;
+  let i=bar.indexOf(k);if(i<0)i=bar.indexOf(null);if(i<0)i=3;bar[i]=k;sel=i;drawn=null;
   say('Crafted '+NAMES[k].toLowerCase());equip();
 }
 function grab(){if(aimSpot){
+  if('piece' in aimSpot){pick=aimSpot.piece;toggleBag();say(current()==='blueprint'?'Trigger to place':'Hold a blueprint to build');return}
   if('tab' in aimSpot){tab=aimSpot.tab;return paint()}
   if('craft' in aimSpot){craft(Object.keys(CRAFT)[aimSpot.craft]);return paint()}
   drag=(aimSpot.hot?bar[aimSpot.i]:bag()[aimSpot.i])||null;paint()}}
@@ -545,7 +626,7 @@ function release(){
   drag=null;equip();paint();
 }
 function use(){
-  const item=bar[sel];
+  const item=current();
   if(weapon)shoot();else if(item==='door')hang();else if(item==='bandage'){if(!inv.bandage)return say('No bandages');inv.bandage--;health=Math.min(100,health+35);say('Bandaged up')}
   else if(item==='clothes'){if(!inv.clothes||worn)return say(worn?'Already wearing them':'No clothes');inv.clothes--;worn=true;say('Dressed: less zombie damage')}else if(item==='trapdoor')place();else if(item==='water')drink();else if(item==='cooked'||item==='cans')eat(item);
 }
@@ -555,12 +636,15 @@ function buttons(src){
   if(src.handedness==='right'){
     const t=!!src.gamepad.buttons[0]?.pressed,let_go=!t&&was.right0;
     const down=press(src,0),a=press(src,4),b=press(src,5),g=press(src,1);
-    if(panel.visible){if(down)grab();if(let_go)release();return}
-    if(a&&building){pick=(pick+1)%PIECES.length;draw()}
-    if(b){sel=(sel+1)%bar.length;equip()}
+    if(panel.visible){if(down)grab();if(let_go)release();if(a||b)toggleBag();return}
+    if(a&&building){tab=2;toggleBag();return}
+    if(b){drawn=null;sel=(sel+1)%bar.length;equip()}
     if(down)building?place():use();
-    if(g&&!interact())building?edit(false):cook();
-  }else if(press(src,4)&&building)edit(true);
+    if(g&&!holster()&&!interact())building?edit(false):cook();
+  }else{
+    if(press(src,5)){tab=0;toggleBag()}
+    if(press(src,4)&&building)edit(true);
+  }
 }
 draw();
 
@@ -594,7 +678,7 @@ renderer.setAnimationLoop(()=>{
   if(session)for(const src of session.inputSources){
     const a=src.gamepad&&src.gamepad.axes;if(!a)continue;
     buttons(src);
-    const x=a[2]||0,y=a[3]||0,cam=renderer.xr.getCamera(camera);
+    const x=a[2]||0,y=a[3]||0,cam=camera;
     if(src.handedness==='left'&&Math.hypot(x,y)>.15){
       cam.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
       head.setFromMatrixPosition(cam.matrixWorld);
@@ -612,12 +696,12 @@ renderer.setAnimationLoop(()=>{
       if(Math.abs(x)<.3)turned=false;
     }
   }
-  head.setFromMatrixPosition((session?renderer.xr.getCamera(camera):camera).matrixWorld);
+  head.setFromMatrixPosition((session?camera:camera).matrixWorld);
   sky.position.copy(head);
   const here=Math.round(head.x/3)+','+Math.round(head.z/3);
   if(upstairs&&!built.has('c'+here+',1'))upstairs=false;
   rig.position.y=upstairs?floors.get(here)+3:floors.get(here)??height(head.x,head.z);
-  if(session){live(dt,head);backpack()}
+  if(session){wear();live(dt,head);backpack()}
   swing(dt);preview();
   stream();
   renderer.render(scene,camera);
